@@ -64,78 +64,280 @@ return GetNumber;
 
 }
 
-void setup() 
+bool I2CBusRecovery()
 {
-pinMode(OE,OUTPUT);
+    // SDA und SCL freigeben
+    // Externe Pull-ups sorgen fuer HIGH
+    digitalWrite(SDA, LOW);
+    digitalWrite(SCL, LOW);
 
-digitalWrite(OE,HIGH);
+    pinMode(SDA, INPUT);
+    pinMode(SCL, INPUT);
 
-Serial.begin(57600);
-Serial.println("init started");
-delay(1500);
+    delayMicroseconds(20);
 
-bool PCAgefunden = false;
-
-for (int Versuch = 1; Versuch <= 5; Versuch++)
-{
-    Serial.print("START PCA9685 Versuch: ");
-    Serial.println(Versuch);
-    Serial.flush();
-
-    bool Ergebnis = PCA9685.begin();
-
-    Serial.print("ENDE PCA9685 Versuch: ");
-    Serial.println(Versuch);
-    Serial.flush();
-
-    if (Ergebnis)
+    // SCL muss HIGH sein
+    if (digitalRead(SCL) == LOW)
     {
-        PCAgefunden = true;
-        Serial.println("PCA9685 erkannt!");
-        break;
+        Serial.println("FEHLER: SCL blockiert!");
+        return false;
     }
 
-    Serial.println("Initialisierung fehlgeschlagen.");
-    delay(500);
-}
+    // Falls SDA LOW ist: Recovery starten
+    if (digitalRead(SDA) == LOW)
+    {
+        Serial.println("SDA blockiert - starte Recovery");
 
-if (!PCAgefunden)
+        for (uint8_t i = 0; i < 9; i++)
+        {
+            // SCL auf LOW ziehen
+            digitalWrite(SCL, LOW);
+            pinMode(SCL, OUTPUT);
+            delayMicroseconds(10);
+
+            // SCL freigeben (Pull-up zieht HIGH)
+            pinMode(SCL, INPUT);
+
+            // Maximal 2 ms auf HIGH warten
+            unsigned long start = micros();
+
+            while (digitalRead(SCL) == LOW)
+            {
+                if (micros() - start > 2000)
+                {
+                    Serial.println("SCL bleibt LOW!");
+                    return false;
+                }
+            }
+
+            delayMicroseconds(10);
+
+            // Pruefen, ob SDA freigegeben wurde
+            if (digitalRead(SDA) == HIGH)
+            {
+                Serial.println("SDA wieder HIGH!");
+                break;
+            }
+        }
+    }
+
+    // SDA nach Recovery immer noch LOW?
+    if (digitalRead(SDA) == LOW)
+    {
+        Serial.println("FEHLER: SDA weiterhin LOW!");
+        return false;
+    }
+
+    // I2C STOP-Bedingung erzeugen
+    // Zuerst SCL und SDA auf LOW
+    digitalWrite(SCL, LOW);
+    pinMode(SCL, OUTPUT);
+
+    digitalWrite(SDA, LOW);
+    pinMode(SDA, OUTPUT);
+
+    delayMicroseconds(10);
+
+    // SCL freigeben
+    pinMode(SCL, INPUT);
+
+    unsigned long start = micros();
+
+    while (digitalRead(SCL) == LOW)
+    {
+        if (micros() - start > 2000)
+        {
+            Serial.println("STOP: SCL blockiert!");
+            return false;
+        }
+    }
+
+    delayMicroseconds(10);
+
+    // SDA freigeben -> STOP
+    pinMode(SDA, INPUT);
+    delayMicroseconds(10);
+
+    return (digitalRead(SDA) == HIGH &&
+            digitalRead(SCL) == HIGH);
+}
+void setup()
 {
-    Serial.println("FEHLER: Alle PCA-Versuche gescheitert!");
+    // Servoausgaenge deaktivieren
+    digitalWrite(OE, HIGH);
+    pinMode(OE, OUTPUT);
+
+    Serial.begin(57600);
+    delay(1500);
+
+    Serial.println("========== INIT START ==========");
     Serial.flush();
 
-    while (true)
+    // =====================================
+    // 1. I2C-Bus-Recovery
+    // =====================================
+
+    Serial.println("Starte I2C Bus Recovery...");
+
+    if (!I2CBusRecovery())
     {
-        delay(1000);
+        Serial.println("FEHLER: I2C Bus blockiert!");
+        Serial.flush();
+
+        // Keine Servoausgaenge freigeben
+        while (true)
+        {
+            delay(1000);
+        }
     }
-}
 
+    Serial.println("I2C Bus frei!");
 
+    // Wire wird anschliessend von den
+    // Adafruit-Bibliotheken initialisiert.
 
-for (int Versuch = 1; Versuch <= 5; Versuch++)
-{
-    if (rtc.begin())
+    // =====================================
+    // 2. PCA9685 initialisieren
+    // =====================================
+
+    bool PCAgefunden = false;
+
+    for (int Versuch = 1; Versuch <= 5; Versuch++)
     {
-        Serial.println("RTC erkannt!");
-        break;
+        Serial.print("PCA9685 Versuch: ");
+        Serial.println(Versuch);
+        Serial.flush();
+
+        if (PCA9685.begin())
+        {
+            PCAgefunden = true;
+            Serial.println("PCA9685 erkannt!");
+            break;
+        }
+
+        Serial.println("PCA9685 Init fehlgeschlagen");
+        delay(500);
     }
 
-    Serial.print("RTC Versuch fehlgeschlagen: ");
-    Serial.println(Versuch);
+    if (!PCAgefunden)
+    {
+        Serial.println("FEHLER: PCA9685 nicht erreichbar!");
+        Serial.flush();
 
-    delay(500);
-}
+        while (true)
+        {
+            delay(1000);
+        }
+    }
 
-Serial.println("init finished all");
+    // =====================================
+    // 3. RTC initialisieren
+    // =====================================
+
+    bool RTCgefunden = false;
+
+    for (int Versuch = 1; Versuch <= 5; Versuch++)
+    {
+        Serial.print("RTC Versuch: ");
+        Serial.println(Versuch);
+        Serial.flush();
+
+        if (rtc.begin())
+        {
+            RTCgefunden = true;
+            Serial.println("RTC erkannt!");
+            break;
+        }
+
+        Serial.println("RTC Init fehlgeschlagen");
+        delay(500);
+    }
+
+    if (!RTCgefunden)
+    {
+        Serial.println("FEHLER: RTC nicht erreichbar!");
+        Serial.flush();
+
+        while (true)
+        {
+            delay(1000);
+        }
+    }
+
+    // I2C-Geschwindigkeit festlegen
+    Wire.setClock(100000);
+
+    // =====================================
+    // 4. PCA9685 konfigurieren
+    // =====================================
+
+    PCA9685.setOscillatorFrequency(26134940);
+    PCA9685.setPWMFreq(SERVO_FREQ);
+
+    delay(100);
+
+    Serial.println("PWM konfiguriert!");
+
+    // =====================================
+    // 5. Startpositionen einstellen
+    // =====================================
+
+    DateTime now = rtc.now();
+
+    if (now.hour() > 23 || now.minute() > 59)
+    {
+        Serial.println("FEHLER: Uhrzeit ungueltig!");
+
+        while (true)
+        {
+            delay(1000);
+        }
+    }
+
+    int StartDaten[4] =
+    {
+        now.hour() / 10,
+        now.hour() % 10,
+        now.minute() / 10,
+        now.minute() % 10
+    };
+
+    for (int i = 0; i < 4; i++)
+    {
+        int Pulsbreite = ServoDaten[StartDaten[i]][i];
+
+        if (Pulsbreite < USMIN || Pulsbreite > USMAX)
+        {
+            Serial.println("FEHLER: Servowert ungueltig!");
+
+            while (true)
+            {
+                delay(1000);
+            }
+        }
+
+        PCA9685.writeMicroseconds(
+            ServoAuswaehlen(i),
+            Pulsbreite
+        );
+
+        aktuellePosition[i] = StartDaten[i];
+    }
+
+    // =====================================
+    // 6. Servoausgaenge freigeben
+    // =====================================
+
+    delay(100);
+    digitalWrite(OE, LOW);
+
+    Serial.println("========== INIT ERFOLGREICH ==========");
+    Serial.flush();
+
 
 //rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
-
-PCA9685.setOscillatorFrequency(26134940);
-
-PCA9685.setPWMFreq( SERVO_FREQ );
-delay(100);
-digitalWrite(OE,1);
 }
+
 
 void loop() 
 {
@@ -150,9 +352,6 @@ int Minutes = now.minute();
 
 Data[2] = Minutes / 10;
 Data[3] = Minutes % 10;
-
-//Serial.println(Data[2]);
-//Serial.println(Data[3]);
 
 for( int i =0 ; i < 4; i++){
 
