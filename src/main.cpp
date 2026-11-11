@@ -16,19 +16,21 @@ RTC_DS3231 rtc;
 #define ServoMZehner 13
 #define ServoMEiner  12
 
+#define OE 7
+
 int ServoDaten[10][4] =
 {
 //Z15   E14   Z13   E12
-{1102, 1363, 1685, 1070},
-{1308, 1542, 1807,  1213},
-{1407, 1655, 2021, 1462},
-{1638, 1899, 2199, 1652 },
-{1783, 2012, 2293, 1806},
-{2035, 2181, 801, 1976 },
-{2171, 2396, 904, 2120 },
-{2311, 801, 1148, 2290 },
-{800, 1064, 1308 , 744},
-{859, 1130, 1477, 884 }
+{1102, 1363, 1685, 1717},
+{1308, 1542, 1807, 1914}, 
+{1407, 1655, 2021, 2147},
+{1638, 1899, 2199, 2237 },
+{1783, 2012, 2293, 2400},
+{2035, 2181, 801, 851 },
+{2171, 2396, 904, 1030},
+{2311, 801, 1148, 1180 },
+{800, 1064, 1308 , 1409},
+{859, 1130, 1477, 1579}
 };
 
 int aktuellePosition[4]= {0,0,0,0};
@@ -62,6 +64,10 @@ return GetNumber;
 
 void setup() 
 {
+pinMode(OE,OUTPUT);
+
+digitalWrite(OE,HIGH);
+
 Serial.begin(57600);
 
 Wire.begin();
@@ -79,8 +85,8 @@ while (1) delay(10);
 PCA9685.setOscillatorFrequency(26134940);
 
 PCA9685.setPWMFreq( SERVO_FREQ );
-delay(10);
-
+delay(100);
+digitalWrite(OE,LOW);
 }
 
 void loop() 
@@ -97,9 +103,8 @@ int Minutes = now.minute();
 Data[2] = Minutes / 10;
 Data[3] = Minutes % 10;
 
-Serial.println(Hours);
-Serial.println(Minutes);
-
+Serial.println(Data[2]);
+Serial.println(Data[3]);
 
 for( int i =0 ; i < 4; i++){
 
@@ -109,4 +114,5 @@ PCA9685.writeMicroseconds(ServoAuswaehlen(i), ServoDaten[Data[i]][i]);
 }
 aktuellePosition[i]=Data[i];
 }
+
 }

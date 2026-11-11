@@ -27,7 +27,8 @@ PCA9685.begin();
 
 // Angenommene Oszillatorfrequenz
 PCA9685.setOscillatorFrequency(26134940);
-
+pinMode(7,OUTPUT);
+digitalWrite(7,LOW);
 // Gewuenschte PWM-Frequenz
 PCA9685.setPWMFreq( SERVO_FREQ );
 delay(10);

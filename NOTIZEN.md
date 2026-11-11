@@ -64,20 +64,20 @@ Data:
 
 Port 15:  Port 14:  Port 13:  Port 12:
 
-0: 1102   0: 1363   0: 1685   0: 1070
-1: 1308   1: 1542   1: 1807   1: 1213
-2: 1407   2: 1655   2: 2021   2: 1462
-3: 1638   3: 1899   3: 2199   3: 1652
-4: 1783   4: 2012   4: 2293   4: 1806
-5: 2035   5: 2181   5: 801    5: 1976
-6: 2171   6: 2396   6: 904    6: 2120
-7: 2311   7: 801    7: 1148   7: 2290
-8: 800    8: 1064   8: 1308   8: 744
-9: 859    9: 1130   9: 1477   9: 884
+0: 1102   0: 1363   0: 1685   0: 1717
+1: 1308   1: 1542   1: 1807   1: 1914
+2: 1407   2: 1655   2: 2021   2: 2147
+3: 1638   3: 1899   3: 2199   3: 2237
+4: 1783   4: 2012   4: 2293   4: 2400
+5: 2035   5: 2181   5: 801    5: 851
+6: 2171   6: 2396   6: 904    6: 1030
+7: 2311   7: 801    7: 1148   7: 1180
+8: 800    8: 1064   8: 1308   8: 1409
+9: 859    9: 1130   9: 1477   9: 1579
 
 Probleme:
 
-Servo Pin 12 fährt bei Plug in kurz nach vorne und wieder zurück
-Servo Pin 12 hat komplette stellung verloren nach häufigen ein und ausstecken
 Uhr hat sich bei schnellen ein und ausschalten aufgehängt (rtc.lostPower() Schuld?...)
 Benutzer kann nie mehr die Zeit selbst ändern daraus folgt ein Problem (Zeitumstellung einprogrammieren ?)
+Servo fährt zu scharf in neue Position daraus folgt Pads werden zufällig zu stark aufgeschleudert
+Wenn Uhr startet und es gerade eine uhrzeit mit 0 ist dann wird die null nicht geschrieben
