@@ -80,4 +80,3 @@ Probleme:
 Uhr hat sich bei schnellen ein und ausschalten aufgehängt (rtc.lostPower() Schuld?...)
 Benutzer kann nie mehr die Zeit selbst ändern daraus folgt ein Problem (Zeitumstellung einprogrammieren ?)
 Servo fährt zu scharf in neue Position daraus folgt Pads werden zufällig zu stark aufgeschleudert
-Wenn Uhr startet und es gerade eine uhrzeit mit 0 ist dann wird die null nicht geschrieben

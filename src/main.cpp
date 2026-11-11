@@ -33,7 +33,9 @@ int ServoDaten[10][4] =
 {859, 1130, 1477, 1579}
 };
 
-int aktuellePosition[4]= {0,0,0,0};
+int NotDefinded = -1;
+
+int aktuellePosition[4]= {NotDefinded,NotDefinded,NotDefinded,NotDefinded};
 
 int Data[4] = {0,0,0,0};
 
@@ -69,16 +71,62 @@ pinMode(OE,OUTPUT);
 digitalWrite(OE,HIGH);
 
 Serial.begin(57600);
+Serial.println("init started");
+delay(1500);
 
-Wire.begin();
+bool PCAgefunden = false;
 
-PCA9685.begin();
+for (int Versuch = 1; Versuch <= 5; Versuch++)
+{
+    Serial.print("START PCA9685 Versuch: ");
+    Serial.println(Versuch);
+    Serial.flush();
 
-if (! rtc.begin()) {
-Serial.println("Couldn't find RTC");
-Serial.flush();
-while (1) delay(10);
+    bool Ergebnis = PCA9685.begin();
+
+    Serial.print("ENDE PCA9685 Versuch: ");
+    Serial.println(Versuch);
+    Serial.flush();
+
+    if (Ergebnis)
+    {
+        PCAgefunden = true;
+        Serial.println("PCA9685 erkannt!");
+        break;
+    }
+
+    Serial.println("Initialisierung fehlgeschlagen.");
+    delay(500);
 }
+
+if (!PCAgefunden)
+{
+    Serial.println("FEHLER: Alle PCA-Versuche gescheitert!");
+    Serial.flush();
+
+    while (true)
+    {
+        delay(1000);
+    }
+}
+
+
+
+for (int Versuch = 1; Versuch <= 5; Versuch++)
+{
+    if (rtc.begin())
+    {
+        Serial.println("RTC erkannt!");
+        break;
+    }
+
+    Serial.print("RTC Versuch fehlgeschlagen: ");
+    Serial.println(Versuch);
+
+    delay(500);
+}
+
+Serial.println("init finished all");
 
 //rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
 
@@ -86,7 +134,7 @@ PCA9685.setOscillatorFrequency(26134940);
 
 PCA9685.setPWMFreq( SERVO_FREQ );
 delay(100);
-digitalWrite(OE,LOW);
+digitalWrite(OE,1);
 }
 
 void loop() 
@@ -103,14 +151,15 @@ int Minutes = now.minute();
 Data[2] = Minutes / 10;
 Data[3] = Minutes % 10;
 
-Serial.println(Data[2]);
-Serial.println(Data[3]);
+//Serial.println(Data[2]);
+//Serial.println(Data[3]);
 
 for( int i =0 ; i < 4; i++){
 
 if(Data[i] != aktuellePosition[i]){
 
 PCA9685.writeMicroseconds(ServoAuswaehlen(i), ServoDaten[Data[i]][i]);
+
 }
 aktuellePosition[i]=Data[i];
 }
