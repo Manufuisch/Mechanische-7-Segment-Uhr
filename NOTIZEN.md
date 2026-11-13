@@ -77,7 +77,7 @@ Port 15:  Port 14:  Port 13:  Port 12:
 
 Neues Programm:
 
-Unter Menü um Uhrzeit Manuell Einzustellen via. Encoder
+Code schöner gestallten
 
 void DriveServos:
 
@@ -87,3 +87,8 @@ new Positions auslesen
 wenn nein Servo in array deaktivieren überspringen
 wenn ja while schleife -> 4 Servos pro loop um 10us anfahren mit 10ms delay -> Endposition erreicht -> while schleife beendet
 Angefahrene Position in lastPositions speichern
+
+Menü einstellung:
+
+Button wurde doppelt gedrückt -> Servos fahren alle auf null -> wenn alle Servos auf 0 gesetzt
+-> Warte auf Encoder dreht Startet bei Stunden (erst wenn position angefahren kann weiter eingestellt werden)-> bleibt im Stunden Modus bis knopf doppelt gedrückt -> Minuten modus bis knopf doppelt gedrückt ... wenn knopf letztes mal doppelt gedrückt Modus beendet, neue zeit wird in rtc gespeichert und im EEPROM wird gespeichert ob die uhr schonmal eingestellt wurde wenn nicht startet sie sofort im einstellungsmodus. Modus beendet normaler betrieb geht weiter
