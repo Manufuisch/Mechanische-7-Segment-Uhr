@@ -75,8 +75,15 @@ Port 15:  Port 14:  Port 13:  Port 12:
 8: 800    8: 1064   8: 1308   8: 1409
 9: 859    9: 1130   9: 1477   9: 1579
 
-Probleme:
+Neues Programm:
 
-Uhr hat sich bei schnellen ein und ausschalten aufgehängt (rtc.lostPower() Schuld?...)
-Benutzer kann nie mehr die Zeit selbst ändern daraus folgt ein Problem (Zeitumstellung einprogrammieren ?)
-Servo fährt zu scharf in neue Position daraus folgt Pads werden zufällig zu stark aufgeschleudert
+Unter Menü um Uhrzeit Manuell Einzustellen via. Encoder
+
+void DriveServos:
+
+Wenn erste fahrt, direkt in newPosition ohne transition
+new Positions auslesen
+überprüfen ob neue Position angefahren werden muss
+wenn nein Servo in array deaktivieren überspringen
+wenn ja while schleife -> 4 Servos pro loop um 10us anfahren mit 10ms delay -> Endposition erreicht -> while schleife beendet
+Angefahrene Position in lastPositions speichern
