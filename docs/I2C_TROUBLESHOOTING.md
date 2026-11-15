@@ -6,7 +6,7 @@
 
 This investigation concerns intermittent startup blocking with a Nano Every, a PCA9685 (`0x40`), and a DS3231 RTC module (`0x68`) sharing SDA and SCL. The RTC board originally also carried an AT24C32 EEPROM, typically `0x57` on the supplied module configuration.
 
-This page is an edited English account of the author's [complete German investigation](archive/I2C_TROUBLESHOOTING_ORIGINAL_DE.txt), cross-checked against the committed recovery code. Voltages and test outcomes below are **reported measurements**. No raw oscilloscope captures, instrument settings, timestamped logs, or statistical test counts were supplied. The photographs show hardware, not scope traces.
+Voltages and test outcomes below are **reported measurements**. No raw oscilloscope captures, instrument settings, timestamped logs, or statistical test counts were supplied. The photographs show hardware, not scope traces.
 
 **Result:** the RTC-board connection was isolated as a condition associated with the failure, and clock-pulse recovery often freed SDA. The precise component-level cause remains unproven. Rapid repeated MCU resets can still cause a startup hang.
 
