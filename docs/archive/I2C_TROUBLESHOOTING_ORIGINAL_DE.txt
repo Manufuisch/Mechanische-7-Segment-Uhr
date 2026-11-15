@@ -1,0 +1,558 @@
+# Dokumentation der I²C-Fehlersuche – Mechanische 7-Segment-Uhr
+
+## 1. Ausgangssituation
+
+Im Rahmen der Entwicklung einer mechanischen 7-Segment-Uhr trat ein wiederkehrendes Problem mit der I²C-Kommunikation zwischen dem Arduino Nano Every, dem PCA9685-Servotreiber und dem DS3231-Echtzeituhrmodul auf.
+
+Das Problem äußerte sich hauptsächlich dadurch, dass das Programm während der Initialisierung des PCA9685 hängen blieb und anschließend keine weitere Programmausführung mehr stattfand.
+
+Die Fehlersuche erstreckte sich über zahlreiche Hardwaretests, elektrische Messungen mit einem Oszilloskop, Änderungen an der Initialisierungssoftware sowie Versuche mit unterschiedlichen RTC-Modulen.
+
+Letztendlich konnte der Fehler auf das angeschlossene RTC-Modul beziehungsweise dessen Verhalten am I²C-Bus eingegrenzt werden. Eine softwarebasierte I²C-Bus-Recovery konnte das Problem in vielen Fällen beheben, allerdings nicht unter sämtlichen Bedingungen.
+
+---
+
+## 2. Verwendete Hardware
+
+Folgende Komponenten sind für die Problematik relevant:
+
+| Komponente | Funktion | I²C-Adresse |
+|---|---|---|
+| Arduino Nano Every | Hauptcontroller und I²C-Master | – |
+| PCA9685 | PWM-Controller für die Servomotoren | `0x40` |
+| DS3231 | Echtzeituhr | `0x68` |
+| AT24C32 | Zusätzlicher EEPROM auf dem RTC-Modul | typischerweise `0x57` |
+
+Alle I²C-Teilnehmer sind parallel über die Leitungen SDA und SCL miteinander verbunden.
+
+Der PCA9685 übernimmt die Ansteuerung von vier Servomotoren. Der DS3231 liefert die aktuelle Uhrzeit.
+
+Die Kommunikation erfolgt über die Arduino-Wire-Bibliothek. Für die Module werden die Bibliotheken `Adafruit_PWMServoDriver` und `RTClib` verwendet.
+
+---
+
+## 3. Erstes Fehlerbild: Programm bleibt bei der Initialisierung hängen
+
+Der ursprüngliche Fehler trat während des Programmstarts auf.
+
+Die Initialisierung des PCA9685 über folgenden Funktionsaufruf wurde nicht zuverlässig abgeschlossen:
+
+```cpp
+PCA9685.begin();
+```
+
+Das Programm blieb teilweise innerhalb dieser Funktion stehen.
+
+Um den genauen Zeitpunkt des Fehlers zu bestimmen, wurden serielle Debug-Meldungen vor und nach der Initialisierung ausgegeben:
+
+```cpp
+Serial.println("START PCA9685");
+Serial.flush();
+
+bool Ergebnis = PCA9685.begin();
+
+Serial.println("ENDE PCA9685");
+Serial.flush();
+```
+
+Bei einem fehlerhaften Start erschien die erste Meldung, die zweite jedoch nicht mehr.
+
+Dadurch ließ sich feststellen, dass das Problem unmittelbar mit der Initialisierung beziehungsweise der dabei stattfindenden I²C-Kommunikation zusammenhing.
+
+Zu diesem Zeitpunkt war noch nicht bekannt, welches der angeschlossenen Module den Fehler verursachte.
+
+---
+
+## 4. Systematische Überprüfung der Hardwareverdrahtung
+
+Zunächst wurde die vollständige I²C-Verdrahtung untersucht.
+
+Die Anschlüsse von Arduino Nano Every, PCA9685 und DS3231 wurden mehrfach kontrolliert.
+
+Dabei wurden insbesondere folgende Punkte überprüft:
+
+- SDA- und SCL-Anschlüsse sämtlicher Module.
+- Versorgungsspannungen der Module.
+- Gemeinsame Masseverbindung.
+- Pinbelegungen anhand der entsprechenden Datenblätter.
+- Die tatsächlichen Anschlusspositionen auf den Breakout-Platinen.
+- Die elektrischen Verbindungen zwischen den Modulen.
+
+Die Verdrahtung wurde mehrfach vollständig neu aufgebaut und erneut überprüft.
+
+Besonders die Anschlüsse des RTC-Moduls wurden sorgfältig mit den Pinbelegungen aus den technischen Unterlagen abgeglichen.
+
+**Ergebnis: Im Rahmen der durchgeführten Prüfungen konnte eine fehlerhafte Verdrahtung als Ursache ausgeschlossen werden.**
+
+Es ergaben sich keine Hinweise auf vertauschte SDA-/SCL-Leitungen, falsch zugeordnete Pins oder eine fehlerhafte gemeinsame Masseverbindung.
+
+Die Fehlersuche konzentrierte sich deshalb anschließend auf das elektrische Verhalten der angeschlossenen I²C-Teilnehmer.
+
+---
+
+## 5. Untersuchung des I²C-Busses mit dem Oszilloskop
+
+Ein wesentlicher Fortschritt gelang durch die direkte Untersuchung der I²C-Signale.
+
+Anstatt lediglich die Programmausführung zu beobachten, wurden SDA und SCL elektrisch überprüft.
+
+### 5.1 Messung im fehlerhaften Zustand
+
+Während das Programm bei der Initialisierung hängen blieb, wurden folgende Pegel festgestellt:
+
+| Signal | Gemessener Zustand |
+|---|---|
+| SDA | dauerhaft ungefähr **0 V** |
+| SCL | dauerhaft ungefähr **5 V** |
+
+Diese Beobachtung war entscheidend.
+
+Im Ruhezustand eines funktionsfähigen I²C-Busses müssen normalerweise beide Leitungen durch Pull-up-Widerstände auf HIGH liegen.
+
+Bei der Messung lag SCL bereits auf HIGH, während SDA dauerhaft LOW blieb.
+
+Dadurch konnte der Fehler wesentlich genauer eingegrenzt werden.
+
+Es handelte sich nicht lediglich um eine fehlgeschlagene Geräteerkennung oder einen falschen I²C-Adresswert.
+
+**Der I²C-Bus war elektrisch blockiert, weil SDA nicht freigegeben wurde.**
+
+Solange SDA dauerhaft LOW bleibt, kann der I²C-Master keine reguläre neue START-Bedingung erzeugen.
+
+### 5.2 Messung während des Arduino-Resets
+
+Anschließend wurde untersucht, ob der Arduino selbst die SDA-Leitung auf LOW hält.
+
+Dazu wurde der Mikrocontroller über seine Reset-Funktion zurückgesetzt, während der Zustand der I²C-Leitungen beobachtet wurde.
+
+Auch während des Resets blieb SDA in einem Fehlerfall bei ungefähr 0 V.
+
+Das war ein weiterer wichtiger Hinweis.
+
+Der blockierte Zustand war nicht ausschließlich an die aktive Programmausführung des Arduino gebunden.
+
+Ein externer I²C-Teilnehmer oder dessen Beschaltung musste daher als mögliche Ursache berücksichtigt werden.
+
+---
+
+## 6. Vergleichsmessungen mit und ohne RTC-Modul
+
+Um den verantwortlichen Teilnehmer einzugrenzen, wurden die Komponenten schrittweise voneinander getrennt und erneut getestet.
+
+### Test 1: PCA9685 ohne RTC-Modul
+
+Der PCA9685 wurde ohne angeschlossenes RTC-Modul betrieben.
+
+**Ergebnis:** Die Initialisierung funktionierte.
+
+Der PCA9685 konnte über die Adresse `0x40` angesprochen werden.
+
+Damit war nachgewiesen, dass die Kommunikation zwischen Arduino und PCA9685 grundsätzlich funktionierte.
+
+### Test 2: PCA9685 mit RTC-Modul
+
+Anschließend wurde das RTC-Modul wieder an den gemeinsamen I²C-Bus angeschlossen.
+
+**Ergebnis:** Das zuvor beobachtete Problem konnte erneut auftreten.
+
+SDA wurde dauerhaft auf LOW gehalten und die Initialisierung blieb hängen.
+
+### Test 3: Trennen der SDA-Verbindung des RTC-Moduls
+
+In einem weiteren Test wurde gezielt die SDA-Verbindung zum RTC-Modul getrennt.
+
+**Ergebnis:** Die Blockade verschwand und die Kommunikation mit dem PCA9685 war wieder möglich.
+
+Dieser Test war besonders aussagekräftig, da er den Zusammenhang zwischen dem RTC-Modul und der blockierten Datenleitung unmittelbar sichtbar machte.
+
+### Test 4: Zweites RTC-Modul
+
+Um einen zufälligen Defekt eines einzelnen RTC-Moduls zu untersuchen, wurde ein weiteres Modul verwendet.
+
+**Ergebnis:** Ein vergleichbares Fehlerbild trat auch mit dem zweiten RTC-Modul auf.
+
+Dadurch wurde ein individueller Defekt einer einzigen Platine weniger wahrscheinlich.
+
+### Zusammenfassung der Messergebnisse
+
+| Versuchsaufbau | Beobachtung |
+|---|---|
+| PCA9685 ohne RTC | Initialisierung funktioniert |
+| PCA9685 mit RTC | SDA kann dauerhaft LOW bleiben |
+| Arduino im Reset, RTC angeschlossen | SDA kann weiterhin LOW bleiben |
+| SDA-Verbindung zur RTC getrennt | Blockade verschwindet |
+| Zweites RTC-Modul | Vergleichbares Fehlerbild |
+
+**Schlussfolgerung:** Die Ursache wurde eindeutig auf den Zusammenhang mit der angeschlossenen RTC-Platine eingegrenzt.
+
+Welches Bauteil beziehungsweise welcher interne Zustand der RTC-Platine SDA tatsächlich auf LOW hält, konnte durch diese Messungen allein noch nicht abschließend festgestellt werden.
+
+---
+
+## 7. Untersuchung der Pull-up-Widerstände
+
+Im weiteren Verlauf wurden auch die vorhandenen Pull-up-Widerstände untersucht.
+
+Auf dem Breakout-Modul wurden Widerstände mit einem Wert von ungefähr **4,7 kΩ** festgestellt.
+
+Dieser Widerstandswert ist für einen kurzen I²C-Bus mit einer Taktfrequenz von 100 kHz grundsätzlich geeignet.
+
+Zusätzlich wurde berücksichtigt, dass PCA9685- und RTC-Breakout-Platinen eigene Pull-up-Widerstände besitzen können.
+
+Solche Widerstände liegen bei gemeinsamer SDA- beziehungsweise SCL-Leitung parallel, wodurch sich der resultierende Pull-up-Widerstand verringert.
+
+Beispielsweise ergeben zwei parallel geschaltete Widerstände mit jeweils 4,7 kΩ einen Gesamtwiderstand von ungefähr 2,35 kΩ.
+
+Die festgestellten Werte waren für den verwendeten Aufbau nicht ungewöhnlich.
+
+**Ergebnis:** Die Pull-up-Widerstände lieferten keinen Hinweis auf die eigentliche Fehlerursache.
+
+Insbesondere konnte das wiederkehrende SDA-LOW dadurch nicht zufriedenstellend erklärt werden.
+
+---
+
+## 8. Vermutete Ursache: Unterbrochene I²C-Kommunikation
+
+Nach der Untersuchung der Signale entstand die Hypothese, dass ein I²C-Teilnehmer auf dem RTC-Modul nach einer unterbrochenen Übertragung in einem ungünstigen Kommunikationszustand verbleiben könnte.
+
+Bei I²C wird jedes Datenbyte in acht Datenbits und einem zusätzlichen Bestätigungstakt übertragen.
+
+Während der Übertragung eines Datenbits kann ein Slave SDA aktiv auf LOW ziehen.
+
+Wird der I²C-Master während einer Übertragung zurückgesetzt, ohne dass der Slave denselben Reset durchläuft, können sich die Kommunikationszustände der beiden Teilnehmer unterscheiden.
+
+Der Master startet anschließend neu und erwartet einen freien I²C-Bus.
+
+Der Slave könnte sich dagegen noch innerhalb einer zuvor begonnenen Übertragung befinden und auf weitere SCL-Taktimpulse warten.
+
+Dadurch kann SDA weiterhin LOW bleiben.
+
+Diese Erklärung passt zu mehreren Beobachtungen:
+
+- Der Fehler trat bei angeschlossenem RTC-Modul auf.
+- SDA blieb auch während eines MCU-Resets LOW.
+- SCL war gleichzeitig HIGH.
+- Der Fehler konnte später durch zusätzliche SCL-Taktimpulse aufgelöst werden.
+
+**Diese Erklärung ist die derzeit plausibelste Arbeitshypothese, wurde aber nicht durch eine vollständige Aufzeichnung der internen Kommunikationszustände bewiesen.**
+
+Insbesondere ist nicht abschließend geklärt, ob der DS3231 selbst oder eine andere Eigenschaft der RTC-Platine für das Verhalten verantwortlich ist.
+
+---
+
+## 9. Entwicklung und Test einer I²C-Bus-Recovery
+
+Auf Basis der Messergebnisse wurde eine softwarebasierte Wiederherstellungsfunktion implementiert.
+
+Sie orientiert sich an der in der I²C-Spezifikation beschriebenen Methode zur Freigabe einer blockierten Datenleitung.
+
+Die Funktion wird vor der normalen Initialisierung des I²C-Busses ausgeführt.
+
+### Funktionsprinzip
+
+Die Funktion `I2CBusRecovery()` arbeitet folgendermaßen:
+
+1. SDA und SCL werden zunächst durch Konfiguration als Eingänge freigegeben.
+2. Der Pegel von SCL wird überprüft.
+3. Wenn SDA LOW ist, beginnt die Wiederherstellung.
+4. Der Arduino erzeugt bis zu neun zusätzliche Taktimpulse auf SCL.
+5. Nach jedem Takt wird geprüft, ob SDA wieder freigegeben wurde.
+6. Sobald SDA HIGH ist, wird die Taktausgabe beendet.
+7. Anschließend wird eine I²C-STOP-Bedingung erzeugt.
+8. Erst danach beginnt die normale Initialisierung der angeschlossenen Module.
+
+Die Signalleitungen werden dabei nur aktiv auf LOW gezogen. Die HIGH-Pegel entstehen über die vorhandenen Pull-up-Widerstände.
+
+### Tatsächlich beobachtetes Verhalten
+
+Während der Tests wurde über den seriellen Monitor folgende Ausgabe beobachtet:
+
+```text
+SDA blockiert - starte Recovery
+SDA wieder HIGH!
+I2C Bus frei!
+```
+
+Diese Ausgabe ist ein wichtiger Bestandteil der Fehleranalyse.
+
+Sie belegt, dass:
+
+- SDA vor dem Start der I²C-Kommunikation LOW war.
+- Die Recovery diesen Zustand erkannt hat.
+- SDA nach der Ausgabe zusätzlicher SCL-Taktimpulse wieder HIGH wurde.
+- Anschließend eine reguläre Initialisierung möglich war.
+
+**Die Recovery konnte den zuvor blockierten I²C-Bus somit nachweislich wieder freigeben.**
+
+Damit wurde die Hypothese eines festhängenden Kommunikationszustands deutlich gestützt.
+
+Ein dauerhafter elektrischer Kurzschluss zwischen SDA und GND wurde dadurch ebenfalls erheblich unwahrscheinlicher, da sich ein solcher nicht durch Taktimpulse beseitigen ließe.
+
+---
+
+## 10. Untersuchung des zusätzlichen AT24C32-EEPROM
+
+Auf der verwendeten DS3231-Platine befand sich zusätzlich ein AT24C32-EEPROM.
+
+Dieser Speicher ist parallel zum DS3231 an SDA und SCL angeschlossen.
+
+Für die eigentliche Uhrzeitmessung ist er nicht erforderlich.
+
+Da auch EEPROM-Bausteine nach unterbrochenen I²C-Übertragungen in ungünstigen Kommunikationszuständen verbleiben können, wurde zunächst vermutet, dass der zusätzliche Speicher den Bus blockiert.
+
+Um diese Vermutung zu überprüfen, wurde der EEPROM **physisch von der RTC-Platine ausgelötet**.
+
+Anschließend wurde der Aufbau erneut getestet.
+
+### Ergebnis
+
+**Das Problem trat auch nach dem Entfernen des AT24C32 weiterhin auf.**
+
+Damit war nachgewiesen, dass der EEPROM nicht zwingend vorhanden sein muss, damit die Blockade entsteht.
+
+Die Hypothese, dass ausschließlich der AT24C32 für das Problem verantwortlich ist, konnte daher verworfen werden.
+
+Der Verdacht konzentrierte sich anschließend stärker auf den DS3231 selbst beziehungsweise auf dessen Verhalten und Beschaltung auf der RTC-Platine.
+
+Ein tatsächlicher Defekt des DS3231 wurde jedoch nicht nachgewiesen.
+
+---
+
+## 11. Weiterhin auftretende Probleme nach der Recovery
+
+Die Recovery erwies sich als wirksam, beseitigte die Störung jedoch nicht unter allen Bedingungen.
+
+Im weiteren Testbetrieb zeigte sich ein Zusammenhang mit der Art des Neustarts.
+
+### Normales Ein- und Ausschalten
+
+Beim normalen manuellen Ein- und Ausschalten konnte die Uhr durch die Recovery zuverlässig wieder anlaufen.
+
+Falls SDA nach dem Einschalten blockiert war, konnte die Funktion die Leitung in den beobachteten Fällen freigeben.
+
+### Sehr schnelle, aufeinanderfolgende MCU-Resets
+
+Anders verhielt sich das System bei sehr schnellen, mehrfach hintereinander ausgeführten Resets des Mikrocontrollers.
+
+Hier konnte es vorkommen, dass SDA nach einer zunächst erfolgreichen Recovery erneut LOW wurde oder die Initialisierung trotzdem blockierte.
+
+Damit wurde deutlich, dass die Recovery zwar einen vorhandenen blockierten Zustand auflösen kann, aber nicht garantiert verhindert, dass unmittelbar danach eine erneute Blockade entsteht.
+
+Eine plausible Erklärung bleibt, dass der Arduino und der DS3231 bei einem sehr schnellen MCU-Reset unterschiedliche interne Zustände besitzen.
+
+Die genauen elektrischen und zeitlichen Bedingungen, unter denen die erneute Blockade entsteht, wurden nicht vollständig aufgezeichnet.
+
+### Aktueller Status
+
+Die Störung ist **nicht vollständig beseitigt**.
+
+Die entwickelte Recovery ist jedoch eine erfolgreiche und praktisch erprobte Gegenmaßnahme, die das Startverhalten deutlich verbessert hat.
+
+---
+
+## 12. Entscheidung zum Umgang mit dem verbleibenden Fehler
+
+Nach der umfangreichen Fehlersuche wurde entschieden, die verbleibende Einschränkung für den aktuellen Entwicklungsstand der Uhr vorerst zu akzeptieren.
+
+Diese Entscheidung beruht auf mehreren praktischen Überlegungen.
+
+### Der Fehler tritt insbesondere unter speziellen Testbedingungen auf
+
+Die problematischen Situationen wurden vor allem bei sehr schnellen, unmittelbar aufeinanderfolgenden manuellen Resets des Mikrocontrollers beobachtet.
+
+Solche Resetfolgen entsprechen nicht der vorgesehenen Bedienung der fertig aufgebauten Uhr.
+
+### Der Endnutzer hat keinen direkten Zugriff auf die Reset-Funktion
+
+Der Mikrocontroller wird später in das Gehäuse beziehungsweise die Elektronik der Uhr integriert sein.
+
+Ein absichtliches sehr schnelles Wiederholen von MCU-Resets ist damit kein üblicher Anwendungsfall.
+
+### Normales Einschalten wird durch die Recovery abgefangen
+
+Die Recovery konnte in den durchgeführten Tests den Bus wieder freigeben und die anschließende Initialisierung ermöglichen.
+
+Damit wurde für den üblichen Einschaltvorgang eine praktikable Verbesserung erreicht.
+
+### Der zusätzliche Aufwand wurde vorerst nicht als verhältnismäßig angesehen
+
+Eine vollständige Untersuchung der internen Abläufe des DS3231 oder ein grundlegender Umbau der RTC-Hardware würde weitere Entwicklungszeit erfordern.
+
+Für den aktuellen Umfang des Hobbyprojekts wurde entschieden, diese Zeit zunächst nicht aufzuwenden.
+
+**Diese Entscheidung bedeutet nicht, dass die Ursache technisch unbehebbar ist.**
+
+Sie ist eine bewusste Abwägung zwischen Entwicklungsaufwand und dem unter normalen Betriebsbedingungen beobachteten Verhalten.
+
+Ein unbeabsichtigter MCU-Reset beispielsweise durch einen Spannungseinbruch bleibt grundsätzlich möglich und ist bei einer späteren Zuverlässigkeitsbewertung zu berücksichtigen.
+
+---
+
+## 13. Weitere Oszilloskopmessungen: Kalibrierung der PCA9685-Frequenz
+
+Unabhängig von der RTC-Busblockade wurde das Oszilloskop auch zur Überprüfung der tatsächlichen PWM-Frequenz des PCA9685 verwendet.
+
+Diese Messung war für die Genauigkeit der Servoansteuerung wichtig.
+
+### Ausgangspunkt
+
+Der PCA9685 wurde für eine PWM-Frequenz von 50 Hz konfiguriert.
+
+```cpp
+PCA9685.setPWMFreq(50);
+```
+
+Der PCA9685 besitzt einen internen Oszillator, dessen tatsächliche Frequenz von seinem nominellen Wert abweichen kann.
+
+Deshalb muss die reale Ausgangsfrequenz nicht exakt dem programmierten Sollwert entsprechen.
+
+Bei einer mechanischen Uhr mit individuell kalibrierten Servopositionen ist die tatsächliche Pulsbreite besonders relevant.
+
+### Messprinzip
+
+Die Ausgangsfrequenz wurde mit dem Oszilloskop anhand der Periodendauer bestimmt.
+
+Für Frequenz und Periodendauer gilt:
+
+\[
+f=\frac{1}{T}
+\]
+
+Dabei ist:
+
+- \(f\) die Frequenz in Hertz.
+- \(T\) die Periodendauer in Sekunden.
+
+Bei einer idealen PWM-Frequenz von 50 Hz beträgt die Periodendauer:
+
+\[
+T=\frac{1}{50\,\mathrm{Hz}}=0{,}020\,\mathrm{s}
+\]
+
+Das entspricht **20 ms**.
+
+Am Oszilloskop lässt sich die Periodendauer beispielsweise durch den zeitlichen Abstand zwischen zwei aufeinanderfolgenden steigenden Flanken bestimmen.
+
+Aus dieser Zeit wird anschließend die tatsächliche Frequenz berechnet.
+
+Beispielrechnung für eine Periodendauer von 20,12 ms:
+
+\[
+f=\frac{1}{0{,}02012\,\mathrm{s}}\approx49{,}70\,\mathrm{Hz}
+\]
+
+Dieser Zahlenwert dient zur Veranschaulichung des Rechenwegs.
+
+### Durchgeführte Kalibrierung
+
+Die tatsächliche PWM-Frequenz wurde durch Oszilloskopmessungen kontrolliert.
+
+Im Verlauf der Kalibrierung wurden Werte im Bereich von ungefähr **49,6 bis 49,8 Hz** beobachtet.
+
+Zur Anpassung der Berechnung des PCA9685 wurde folgender Oszillatorwert verwendet:
+
+```cpp
+PCA9685.setOscillatorFrequency(26134940);
+PCA9685.setPWMFreq(50);
+```
+
+Der Wert `26134940` entspricht dabei dem in der Software hinterlegten kalibrierten Oszillatorwert von ungefähr **26,135 MHz**.
+
+Er ist nicht mit der PWM-Ausgangsfrequenz von etwa 50 Hz zu verwechseln.
+
+Die Kalibrierung dient dazu, die durch die Bibliothek berechneten PWM-Registerwerte besser an die tatsächliche Hardware anzupassen.
+
+### Zusammenhang mit der Servopulsbreite
+
+Der PCA9685 besitzt eine PWM-Auflösung von 12 Bit, entsprechend 4096 Zählschritten pro Periode.
+
+Bei exakt 50 Hz ergibt sich:
+
+\[
+\frac{20\,000\,\mathrm{\mu s}}{4096}
+\approx4{,}88\,\mathrm{\mu s}
+\]
+
+Ein PWM-Zählschritt entspricht damit ungefähr 4,88 µs.
+
+Da die Servos über Pulsbreiten in Mikrosekunden angesteuert werden, wirken sich Abweichungen der tatsächlichen PWM-Periodendauer auf die ausgegebenen Pulsbreiten aus.
+
+Die Überprüfung der Frequenz war deshalb eine sinnvolle Grundlage für die anschließende individuelle Kalibrierung der vier Servomotoren.
+
+### Ergebnis der Frequenzmessungen
+
+Die Oszilloskopmessungen ermöglichten es, die tatsächliche PWM-Frequenz zu kontrollieren und den Oszillatorparameter entsprechend anzupassen.
+
+Damit wurde die Servoansteuerung auf eine besser bekannte Zeitbasis gestellt.
+
+**Diese Frequenzkalibrierung ist von der I²C-Busblockade zu unterscheiden.**
+
+Die gemessene PWM-Frequenz war nicht die Ursache für das dauerhafte SDA-LOW, sondern eine separate Mess- und Kalibrierungsaufgabe innerhalb derselben Projektentwicklung.
+
+---
+
+## 14. Mögliche zukünftige Untersuchungen und Verbesserungen
+
+Obwohl die verbleibende I²C-Einschränkung derzeit akzeptiert wird, existieren mehrere Ansätze für eine spätere technische Verbesserung.
+
+### Genauere zeitliche Analyse mit dem Oszilloskop
+
+SDA und SCL könnten während schneller MCU-Resets gleichzeitig aufgezeichnet werden.
+
+Zusätzlich wären das Reset-Signal und die Versorgungsspannung des RTC-Moduls interessant.
+
+Dadurch ließe sich genauer feststellen, ob die erneute Blockade während einer Übertragung, während des Neustarts oder erst bei der anschließenden Initialisierung entsteht.
+
+### Alternative RTC-Hardware
+
+Ein anderes DS3231-Breakout oder eine eigene RTC-Schaltung könnte verwendet werden.
+
+Dadurch ließe sich untersuchen, ob das Verhalten von der konkreten Modulbauart beziehungsweise deren Beschaltung abhängt.
+
+### Gezielte Wiederherstellung des RTC-Zustands
+
+Eine geeignete Hardwarelösung könnte ermöglichen, den RTC-Baustein unter definierten Bedingungen neu zu starten.
+
+Dabei wäre allerdings zu berücksichtigen, dass der DS3231 eine Backup-Batterieversorgung besitzt und sich sein Verhalten bei vorhandener beziehungsweise fehlender Hauptversorgung unterscheidet.
+
+### Verbesserte Fehlererkennung in der Software
+
+Die Initialisierung könnte durch eine geeignete Zeitüberwachung der I²C-Übertragungen ergänzt werden.
+
+Außerdem wäre eine erneute Bus-Recovery nach erkannten Kommunikationsfehlern denkbar.
+
+Die bisherige Funktion führt die Recovery ausschließlich beim Programmstart aus.
+
+Eine spätere Version könnte auch Fehler während des normalen Uhrenbetriebs erkennen und behandeln.
+
+Eine solche Wiederherstellung müsste mit der verwendeten Wire-Implementierung abgestimmt sein, da die GPIO-basierte Recovery nicht einfach während einer aktiven I²C-Hardwareübertragung ausgeführt werden darf.
+
+---
+
+## 15. Gesamtfazit
+
+Die umfangreiche Fehlersuche konnte das anfänglich unklare Problem auf ein konkretes elektrisches Verhalten des I²C-Busses zurückführen.
+
+Mit dem Oszilloskop wurde festgestellt, dass SDA während der blockierten Initialisierung dauerhaft auf ungefähr 0 V lag, während SCL ungefähr 5 V aufwies.
+
+Durch Vergleichstests mit und ohne RTC-Modul, Messungen während des Arduino-Resets und die Untersuchung eines zweiten RTC-Moduls konnte die Störung auf das Verhalten der angeschlossenen RTC-Platine eingegrenzt werden.
+
+Die Hardwareverdrahtung wurde mehrfach neu aufgebaut und anhand der Datenblätter überprüft. Sie wurde im Rahmen der Fehlersuche als Fehlerursache ausgeschlossen.
+
+Die zunächst vermutete Beteiligung des zusätzlichen AT24C32-EEPROM konnte durch dessen physisches Entfernen weiter untersucht werden. Da die Störung anschließend weiterhin auftrat, war der EEPROM nicht die alleinige Ursache.
+
+Die derzeit plausibelste Erklärung ist ein zeitweise festhängender I²C-Kommunikationszustand im Zusammenhang mit dem RTC-Modul und einem Reset des Mikrocontrollers.
+
+Diese Hypothese wird insbesondere dadurch gestützt, dass sich die blockierte SDA-Leitung durch zusätzliche SCL-Taktimpulse erfolgreich freigeben ließ.
+
+Die daraufhin entwickelte I²C-Bus-Recovery wurde praktisch getestet und zeigte die gewünschte Wirkung.
+
+**Der Fehler wurde damit nicht vollständig beseitigt, aber für den normalen Einschaltvorgang wirksam abgefangen.**
+
+Gelegentliche Blockaden bei sehr schnellen, wiederholten MCU-Resets bestehen weiterhin. Diese Einschränkung wurde für den aktuellen Stand des Hobbyprojekts bewusst akzeptiert, da dieses Szenario nicht dem vorgesehenen Benutzerbetrieb entspricht und der zusätzliche Entwicklungsaufwand derzeit nicht gerechtfertigt erscheint.
+
+Ergänzend wurden mit dem Oszilloskop auch die tatsächliche PWM-Frequenz des PCA9685 überprüft, die Periodendauer ausgewertet und der Oszillatorparameter für die Servoansteuerung kalibriert.
+
+Damit lieferten die Messungen nicht nur die entscheidenden Erkenntnisse zur Eingrenzung der I²C-Störung, sondern trugen auch zur zeitlichen Genauigkeit der Servo-PWM bei.
+
+**Der wichtigste technische Erkenntnisgewinn der gesamten Fehlersuche besteht darin, dass ein scheinbarer Softwarefehler bei der Modulinitialisierung durch Messungen als blockierter I²C-Bus identifiziert und durch eine gezielte Bus-Recovery zumindest teilweise behoben werden konnte.**
