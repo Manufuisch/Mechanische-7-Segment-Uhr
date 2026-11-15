@@ -58,12 +58,8 @@ These photographs document the author's build and test setup, rather than a comp
 |---|---|
 | ![Nano Every with temporary debug connections](images/nano-every-debug-connections.jpg) | ![Electronics connected for bench testing](images/electronics-test-setup.jpg) |
 
-| Encoder | Encoder wiring |
+| Encoder |  RTC module |
 |---|---|
-| ![Rotary encoder module](images/rotary-encoder.jpg) | ![Encoder and attached leads](images/rotary-encoder-wiring.jpg) |
-
-| RTC module | Battery side |
-|---|---|
-| ![RTC module with attached wiring](images/rtc-module-wiring.jpg) | ![Battery side of RTC breakout](images/rtc-battery-side.jpg) |
+| ![Rotary encoder module](images/rotary-encoder.jpg) | ![RTC module with attached wiring](images/rtc-module-wiring.jpg) |
 
 The remaining rear assembly photograph is shown in the [main README](../README.md). Image names and original-file provenance are documented in [References](REFERENCES.md#photographs).
